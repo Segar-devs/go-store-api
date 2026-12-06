@@ -1,0 +1,12 @@
+# Variables de entorno (contienen secretos - NO subir)
+.env
+
+# Binario compilado
+/go-store
+go-store.exe
+
+# Base de datos local
+*.db
+
+# Caché y artefactos
+*.log

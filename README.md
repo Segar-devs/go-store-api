@@ -1,82 +1,203 @@
-﻿# Go Store — API Backend de Tienda (Go + PostgreSQL)
+﻿# Go Store API — Backend de tienda (Go + PostgreSQL)
 
-Backend REST de una tienda de productos, construido con **Go**, **Gin** y **PostgreSQL**, con arquitectura en capas, seguridad y tests automatizados.
+API REST de una tienda de objetos hechos a mano. Es el **backend** de un sistema
+full-stack; el frontend vive en [go-store-web](https://github.com/Sebas580/go-store-web).
 
-## ✨ Características
+Construida con **Go**, **Gin**, **GORM** y **PostgreSQL**, con arquitectura en capas,
+autenticación JWT, checkout transaccional, seguridad y tests automatizados.
 
-- **Arquitectura en capas** (handlers → services → repository → models).
-- **Autenticación JWT** con contraseñas cifradas con **bcrypt**.
-- **Roles** (cliente / admin) con control de acceso por endpoint.
-- **Checkout transaccional**: carrito → pedido, descuento de stock atómico.
-- **Reseñas de productos** con validación de existencia del producto.
-- **CRUD de categorías** para organizar productos.
-- **SQL parametrizado** vía GORM (sin inyección SQL).
-- **Middlewares de seguridad** (rate limit, headers, CORS, body limit).
-- **Validación de entrada** en todos los endpoints.
-- **Paginación y filtros** en el listado de productos.
-- **Tests unitarios** con SQLite en memoria.
+---
 
-## 🏗️ Estructura del proyecto
+## 🧭 Cómo funciona el sistema
 
 ```
-go-store/
-├── cmd/api/main.go          # Punto de entrada
-├── config/config.go         # Carga de variables de entorno (secretos)
-├── schema.sql               # Esquema completo de PostgreSQL
+┌─────────────────────┐        HTTP/JSON        ┌──────────────────────┐
+│  go-store-web       │  ───────────────────►   │  go-store-api        │
+│  HTML + CSS + JS    │  ◄───────────────────   │  Go + Gin + GORM     │
+│  (SPA, :8765)       │        JSON             │  (:8080)             │
+└─────────────────────┘                         └──────────┬───────────┘
+                                                           │ SQL
+                                                           ▼
+                                                ┌──────────────────────┐
+                                                │  PostgreSQL          │
+                                                │  usuarios, productos │
+                                                │  carritos, pedidos   │
+                                                │  reseñas             │
+                                                └──────────────────────┘
+```
+
+- **Frontend**: muestra el catálogo, gestiona el carrito y envía las acciones.
+- **Backend (este repo)**: aplica las reglas de negocio, autentica, valida,
+  persiste y protege los datos. **No renderiza HTML**: expone JSON en `/api/v1/*`.
+- **PostgreSQL**: fuente de verdad de usuarios, categorías, productos, carritos,
+  pedidos y reseñas.
+
+La documentación interactiva de la API está en **`/swagger`**.
+
+---
+
+## 🔁 Ciclo de vida de una petición
+
+```
+HTTP request
+  → Middlewares globales   (CORS, cabeceras, body limit, rate limit)
+  → Router                 (JWT y roles por ruta)
+  → Handler                (valida entrada, arma la respuesta JSON)
+  → Service                (reglas de negocio, transacciones)
+  → Repository             (consultas GORM)
+  → PostgreSQL
+```
+
+Ejemplo real: `POST /api/v1/orders/checkout`
+
+1. El middleware valida el JWT y guarda el `user_id`.
+2. El handler lee los datos de envío opcionales y llama al servicio.
+3. El servicio abre **una transacción**: lee el carrito, valida stock, calcula el
+   total, crea el pedido y sus items, descuenta stock y vacía el carrito.
+4. El repositorio ejecuta las consultas.
+5. Se responde `201` con el pedido creado.
+
+Si algo falla a la mitad, la transacción se revierte: no queda stock descontado
+sin pedido, ni pedido sin items.
+
+---
+
+## 🛒 Flujo de compra (end-to-end)
+
+| Paso | Acción | Endpoint |
+|---|---|---|
+| 1 | Registrarse | `POST /api/v1/auth/register` |
+| 2 | Iniciar sesión | `POST /api/v1/auth/login` → `access_token` + `refresh_token` |
+| 3 | Ver catálogo | `GET /api/v1/products` / `GET /api/v1/products/:id` |
+| 4 | Agregar al carrito | `POST /api/v1/cart/items` (JWT) |
+| 5 | Confirmar pedido | `POST /api/v1/orders/checkout` (JWT) |
+| 6 | Ver historial | `GET /api/v1/orders` (JWT) |
+
+El frontend guarda el carrito en `localStorage` mientras el usuario navega y lo
+sincroniza con el backend justo antes del checkout.
+
+---
+
+## 🏗️ Arquitectura en capas
+
+| Capa | Responsabilidad | Ejemplos |
+|---|---|---|
+| **Middleware** | Seguridad transversal | `JWTAuth`, `RequireRole`, `RateLimiter`, `BodyLimit`, CORS, cabeceras |
+| **Handlers** | HTTP: validar entrada y responder JSON | `auth.go`, `product.go`, `cart.go`, `order.go`, `review.go` |
+| **Services** | Reglas de negocio y transacciones | `AuthService` (bcrypt + JWT), `OrderService` (checkout) |
+| **Repository** | Acceso a datos con GORM | `user`, `category`, `product`, `cart`, `order`, `review` |
+| **Models** | Entidades y relaciones | `User`, `Product`, `Order`, `Review`… |
+| **DB** | Conexión, migraciones y seed | `db.Connect`, `AutoMigrate`, `SeedCategories` |
+
+Esta separación permite testear la lógica sin HTTP, cambiar de base de datos y
+mantener los handlers delgados.
+
+---
+
+## 📁 Estructura del proyecto
+
+```
+go-store-api/
+├── cmd/api/main.go              # Punto de entrada
+├── config/config.go             # Variables de entorno y DSN
 ├── internal/
-│   ├── handlers/            # Endpoints HTTP (router, auth, categories, products, cart, orders, reviews)
-│   ├── services/            # Lógica de negocio (auth, JWT, bcrypt, checkout)
-│   ├── repository/          # Acceso a datos (user, category, product, cart, order, review)
-│   ├── models/              # Entidades (User, Category, Product, Cart, Order, Review)
-│   ├── middleware/          # JWT auth, roles, rate limit, body limit, seguridad
-│   └── db/                  # Conexión y migraciones
-├── .env.example             # Variables de entorno (sin secretos reales)
-└── .gitignore
+│   ├── handlers/                # HTTP: auth, categorías, productos, carrito, pedidos, reseñas
+│   │   ├── router.go            # Rutas y middlewares
+│   │   ├── swagger.go           # Swagger UI + OpenAPI embebidos
+│   │   └── docs/                # openapi.yaml, Swagger UI y assets
+│   ├── services/                # Lógica de negocio (auth, checkout)
+│   ├── repository/              # Acceso a datos (GORM)
+│   ├── models/                  # Entidades y relaciones
+│   ├── middleware/              # JWT, roles, rate limit, body limit, seguridad
+│   └── db/                      # Conexión, migraciones y seed
+├── schema.sql                   # Esquema de referencia
+├── seed.sql                     # 5 categorías + 10 productos
+├── .env.example                 # Variables de entorno (sin secretos)
+└── README.md
 ```
+
+---
 
 ## 🛠️ Tecnologías
 
 | Componente | Tecnología |
-|---|---|---|
-| Lenguaje | Go 1.26 |
+|---|---|
+| Lenguaje | Go |
 | Framework HTTP | Gin |
 | ORM | GORM |
 | Base de datos | PostgreSQL (producción), SQLite (tests) |
-| Auth | JWT (golang-jwt) + bcrypt (x/crypto) |
+| Autenticación | JWT (golang-jwt) + bcrypt (x/crypto) |
 | Rate limit | golang.org/x/time/rate |
+| Documentación | OpenAPI 3 + Swagger UI (autoalojado) |
+
+---
 
 ## 🚀 Puesta en marcha
 
-### 1. Configurar variables de entorno
+### 1. Requisitos
+
+- Go 1.22+
+- PostgreSQL 14+
+
+### 2. Crear la base de datos
 
 ```powershell
-# Crea un archivo .env en la raíz del proyecto
+createdb -U postgres go_store
+```
+
+### 3. Configurar `.env`
+
+Copia `.env.example` a `.env` y completa los valores:
+
+```env
+PORT=8080
 DB_HOST=127.0.0.1
 DB_PORT=5432
 DB_USER=postgres
 DB_PASSWORD=tu_clave
 DB_NAME=go_store
 JWT_SECRET=una-clave-larga-y-aleatoria
-PORT=8080
+CORS_ALLOWED_ORIGINS=*
 ```
 
-> ⚠️ NUNCA subas el `.env` a Git (ya está en `.gitignore`).
+> ⚠️ Nunca subas `.env` a Git (ya está en `.gitignore`).
 
-### 2. Crear la base de datos
+### 4. Migrar y sembrar datos
+
+Al arrancar, GORM crea/actualiza las tablas (`AutoMigrate`). Para cargar el
+catálogo de ejemplo:
 
 ```powershell
-# Con psql (ajusta usuario y contraseña)
-createdb -U postgres go_store
-psql -U postgres -d go_store -f schema.sql
+psql -U postgres -d go_store -f seed.sql
 ```
 
-### 3. Ejecutar
+Crea 5 categorías y 10 productos. También puedes partir de `schema.sql`.
+
+### 5. Ejecutar
 
 ```powershell
 go run ./cmd/api
 ```
 
-La API arranca en `http://localhost:8080`. Verifica con `GET /health`.
+API en `http://localhost:8080`. Verifica con `GET /health`.
+
+### 6. Swagger
+
+- UI: <http://localhost:8080/swagger>
+- Spec: <http://localhost:8080/openapi.yaml>
+
+### 7. Frontend
+
+```powershell
+# En otra carpeta
+git clone https://github.com/Sebas580/go-store-web
+cd go-store-web
+python serve.py
+```
+
+Abre `http://127.0.0.1:8765`.
+
+---
 
 ## 📚 Endpoints
 
@@ -90,8 +211,8 @@ La API arranca en `http://localhost:8080`. Verifica con `GET /health`.
 
 | Método | Ruta | Acceso | Descripción |
 |---|---|---|---|
-| POST | `/api/v1/auth/register` | público | Registro de usuario |
-| POST | `/api/v1/auth/login` | público | Login → access + refresh tokens |
+| POST | `/api/v1/auth/register` | público | Registro |
+| POST | `/api/v1/auth/login` | público | Login → access + refresh |
 | POST | `/api/v1/auth/refresh` | público | Renovar access token |
 | POST | `/api/v1/auth/logout` | público | Revocar refresh token |
 
@@ -99,172 +220,144 @@ La API arranca en `http://localhost:8080`. Verifica con `GET /health`.
 
 | Método | Ruta | Acceso | Descripción |
 |---|---|---|---|
-| GET | `/api/v1/categories` | público | Listar categorías |
-| POST | `/api/v1/categories` | admin | Crear categoría |
-| PUT | `/api/v1/categories/:id` | admin | Actualizar categoría |
-| DELETE | `/api/v1/categories/:id` | admin | Eliminar categoría |
+| GET | `/api/v1/categories` | público | Listar |
+| POST | `/api/v1/categories` | admin | Crear |
+| PUT | `/api/v1/categories/:id` | admin | Actualizar |
+| DELETE | `/api/v1/categories/:id` | admin | Eliminar |
 
 ### Productos
 
 | Método | Ruta | Acceso | Descripción |
 |---|---|---|---|
-| GET | `/api/v1/products` | público | Listar activos (paginado, filtros) |
+| GET | `/api/v1/products` | público | Listar (limit, offset, search, category_id) |
 | GET | `/api/v1/products/:id` | público | Detalle |
 | POST | `/api/v1/products` | admin | Crear |
 | PUT | `/api/v1/products/:id` | admin | Actualizar |
 | DELETE | `/api/v1/products/:id` | admin | Soft delete |
-| GET | `/api/v1/products/:id/reviews` | público | Reseñas del producto (paginado) |
-| POST | `/api/v1/products/:id/reviews` | cliente | Crear reseña (máx. 1 por usuario) |
+| GET | `/api/v1/products/:id/reviews` | público | Reseñas (paginadas) |
+| POST | `/api/v1/products/:id/reviews` | cliente | Crear reseña (1 por usuario) |
 
-### Carrito (requiere JWT)
+### Carrito (JWT)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/v1/cart` | Ver carrito |
+| POST | `/api/v1/cart/items` | Agregar item |
+| PUT | `/api/v1/cart/items/:id` | Cambiar cantidad |
+| DELETE | `/api/v1/cart/items/:id` | Quitar item |
+
+### Pedidos (JWT)
 
 | Método | Ruta | Acceso | Descripción |
 |---|---|---|---|
-| GET | `/api/v1/cart` | cliente | Ver carrito |
-| POST | `/api/v1/cart/items` | cliente | Agregar item |
-| PUT | `/api/v1/cart/items/:id` | cliente | Actualizar cantidad |
-| DELETE | `/api/v1/cart/items/:id` | cliente | Eliminar item |
-
-### Pedidos (requiere JWT)
-
-| Método | Ruta | Acceso | Descripción |
-|---|---|---|---|
-| POST | `/api/v1/orders/checkout` | cliente | Convertir carrito en pedido |
-| GET | `/api/v1/orders` | cliente | Listar mis pedidos |
-| GET | `/api/v1/orders/:id` | cliente | Detalle de pedido |
+| POST | `/api/v1/orders/checkout` | cliente | Carrito → pedido |
+| GET | `/api/v1/orders` | cliente | Mis pedidos |
+| GET | `/api/v1/orders/:id` | cliente | Detalle |
 | PATCH | `/api/v1/orders/:id/status` | admin | Cambiar estado |
 
-### Ejemplo de uso
+### Ejemplo rápido
 
 ```powershell
-# Registro
-Invoke-RestMethod -Uri http://localhost:8080/api/v1/auth/register `
-  -Method POST -ContentType "application/json" `
-  -Body '{"name":"Juan","email":"juan@mail.com","password":"clave1234"}'
-
 # Login
 $login = Invoke-RestMethod -Uri http://localhost:8080/api/v1/auth/login `
   -Method POST -ContentType "application/json" `
-  -Body '{"email":"juan@mail.com","password":"clave1234"}'
+  -Body '{"email":"cliente@demo.com","password":"ClaveSegura123!"}'
 
-# Listar productos
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/products?limit=10&offset=0&search=zapato" `
-  -Method GET
+# Productos
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/products?search=lámpara"
 ```
 
-## 📘 Documentación interactiva (Swagger)
+---
 
-La API incluye **Swagger UI** para explorar y probar todos los endpoints:
+## 📘 Swagger
 
-- UI: http://localhost:8080/swagger
-- Spec OpenAPI: http://localhost:8080/openapi.yaml
+La API incluye **Swagger UI** con las 24 operaciones, esquemas, ejemplos y
+seguridad Bearer JWT:
 
-Flujo recomendado:
-1. `POST /api/v1/auth/login` para obtener el `access_token`.
-2. Botón **Authorize** → pega el token.
-3. **Try it out** en cualquier endpoint.
+- **UI:** <http://localhost:8080/swagger>
+- **Spec:** <http://localhost:8080/openapi.yaml>
 
-La spec cubre 24 operaciones con esquemas, ejemplos y seguridad Bearer JWT.
+Flujo para probar endpoints protegidos:
 
-## 🛡️ Seguridad y protección contra ataques
+1. `POST /api/v1/auth/login` y copia el `access_token`.
+2. Pulsa **Authorize** y pega el token.
+3. Usa **Try it out** en cualquier endpoint.
+
+Los assets de Swagger están **autoalojados** (no dependen de un CDN) y la CSP se
+ajusta solo para esa página.
+
+---
+
+## 🛡️ Seguridad
 
 | Medida | Qué protege |
 |---|---|
-| **bcrypt** para contraseñas | Almacenamiento seguro |
-| **Access token JWT** (15 min) + **refresh token** (7 días, revocable) | Autenticación segura |
-| **Rate limiting por IP** (50 req/seg) | DoS, abuso masivo |
-| **Rate limit estricto en login** (3 req/seg) | Fuerza bruta de credenciales |
-| **Body limit** (1 MB) | DoS con cuerpos gigantes |
-| **Cabeceras de seguridad** (CSP, X-Frame-Options, nosniff) | XSS, clickjacking |
-| **Roles y autorización** | Acceso no autorizado (403) |
-| **SQL parametrizado** (GORM) | Inyección SQL |
-| **Validación de entrada** | Datos malformados |
-| **Manejo de errores de BD** (FK, unique) | Datos inconsistentes |
-| **Secretos en `.env`** | Exposición de credenciales |
-| **Firma HMAC del JWT** | Manipulación de tokens |
-| **Soft delete en productos** | Pérdida de datos históricos |
+| **bcrypt** | Contraseñas nunca en texto plano |
+| **Access token JWT (15 min)** + **refresh (7 días, revocable)** | Sesiones cortas y revocables |
+| **Refresh token hasheado en BD** | Robo de la tabla no expone tokens |
+| **Roles (cliente/admin)** | Endpoints de administración |
+| **Rate limit por IP** (50 req/s; login 3 req/s) | Fuerza bruta y abuso |
+| **Body limit 1 MB** | DoS con cuerpos gigantes |
+| **Cabeceras** (CSP, X-Frame-Options, nosniff, Referrer-Policy) | XSS, clickjacking |
+| **CORS configurable** | Orígenes no autorizados |
+| **SQL parametrizado (GORM)** | Inyección SQL |
+| **Validación de entrada** (`binding`) | Datos malformados |
+| **Errores de BD traducidos** (FK, unique) | Respuestas claras sin filtrar internos |
+| **Soft delete** | Pérdida de historial |
+| **Login con mensaje genérico** | Enumeración de usuarios |
+| **Secretos en `.env`** | Credenciales fuera del repo |
 
-## 🔐 Buenas prácticas aplicadas
+### Nota honesta sobre producción
 
-- **Secretos por variables de entorno** (nunca en el código).
-- **bcrypt** para contraseñas (no texto plano, no hash débil).
-- **JWT con expiración** (24h) y validación de firma HMAC.
-- **SQL parametrizado** (`Where("email = ?", email)`).
-- **Validación** de entrada con `binding` de Gin.
-- **Control de roles** (`RequireRole("admin")`).
-- **Headers de seguridad** (X-Content-Type-Options, X-Frame-Options, CSP).
-- **Separación en capas** para facilitar pruebas y mantenimiento.
-- **Transacciones** para operaciones críticas (checkout).
+Es una base sólida para demo y para negocios pequeños. Para producción de alto
+riesgo faltaría: rate limit distribuido (Redis), HTTPS/HSTS, rotación de refresh,
+verificación de email, recuperación de contraseña, auditoría, idempotencia en
+checkout y dinero en céntimos/decimal.
 
-## 🧪 Tests automatizados
+---
 
-El proyecto incluye tests unitarios de las partes críticas:
+## 🧪 Tests
 
 ```powershell
-# Ejecutar todos los tests
 go test ./...
-
-# Ejecutar con detalle
 go test ./internal/services/ -v
 ```
 
-### Qué cubren los tests
-
-#### Services
-
-| Test | Qué verifica |
+| Grupo | Cobertura |
 |---|---|
-| `TestHashAndCheckPassword` | bcrypt cifra y valida contraseñas |
-| `TestHashPasswordEsAleatorio` | salt aleatorio (dos hash distintos) |
-| `TestGenerateToken` | generación de JWT |
-| `TestCheckoutCalculaTotal` | total correcto (precio × cantidad) |
-| `TestCheckoutDescuentaStock` | stock se descuenta tras la compra |
-| `TestCheckoutSinStockFalla` | rechaza pedido sin stock |
-| `TestCheckoutCarritoVacioFalla` | rechaza carrito vacío |
+| **Services** | bcrypt, JWT, total del checkout, descuento de stock, stock insuficiente, carrito vacío |
+| **Repository** | CRUD y listado de categorías |
+| **Handlers** | health, registro/login, roles, FK inválida, soft delete, reseña duplicada, producto inexistente, refresh, expiración |
 
-#### Repository
+Los tests usan **SQLite temporal**, sin tocar PostgreSQL.
 
-| Test | Qué verifica |
-|---|---|
-| `TestCategoryRepositoryCreateAndFind` | CRUD de categorías |
-| `TestCategoryRepositoryList` | listado ordenado |
-| `TestCategoryRepositoryUpdate` | actualización |
-| `TestCategoryRepositoryDelete` | eliminación |
+---
 
-#### Handlers (integración HTTP)
+## 🧠 Decisiones de diseño
 
-| Test | Qué verifica |
-|---|---|
-| `TestHealth` | endpoint de salud |
-| `TestRegisterAndLogin` | registro + login |
-| `TestCreateCategoryRequiresAdmin` | control de roles |
-| `TestCreateProductWithInvalidCategory` | validación de FK |
-| `TestSoftDeleteProduct` | eliminación lógica |
-| `TestDuplicateReviewRejected` | reseña única por usuario/producto |
-| `TestReviewNonExistentProduct` | validación de existencia |
-| `TestRefreshTokenFlow` | refresh tokens |
-| `TestAccessTokenExpiration` | expiración del access token |
+- **Capas**: handlers delgados; la lógica vive en services.
+- **Transacciones**: el checkout es atómico.
+- **DTOs**: cada endpoint valida su propio request.
+- **Soft delete**: los pedidos históricos conservan productos eliminados.
+- **Refresh tokens**: access corto + refresh revocable en BD.
+- **Paginación**: límites controlados (1–100).
+- **Swagger embebido**: documentación siempre disponible, sin CDN.
 
-Los tests usan SQLite en memoria (archivo temporal), sin tocar la BD de producción.
+---
 
-## 🔜 Siguientes pasos (backlog)
+## 📈 Backlog / mejoras para producción
 
-- [x] Autenticación JWT + bcrypt
-- [x] Access + refresh tokens (revocables)
-- [x] CRUD de productos
-- [x] CRUD de categorías
-- [x] Carrito de compras
-- [x] Checkout transaccional
-- [x] Reseñas de productos
-- [x] Soft delete en productos
-- [x] Paginación en productos, pedidos y reseñas
-- [x] Manejo de errores específicos (FK, unique)
-- [x] Rate limiting y seguridad
-- [x] Tests unitarios + integración
-- [ ] Rate limiting con Redis (escala en producción)
-- [ ] Subida de imágenes de productos
-- [ ] Frontend de la tienda
+- [ ] Rate limiting con Redis
+- [ ] HTTPS/HSTS y CORS restringido
+- [ ] Rotación de refresh tokens
+- [ ] Verificación de email y recuperación de contraseña
+- [ ] Logs de auditoría y request IDs
+- [ ] Idempotencia en checkout
+- [ ] Dinero en céntimos o `decimal`
+- [ ] Subida de imágenes (S3/local)
+
+---
 
 ## 🔗 Repositorios relacionados
 
-- **Frontend:** https://github.com/Sebas580/go-store-web
+- **Frontend:** <https://github.com/Sebas580/go-store-web>

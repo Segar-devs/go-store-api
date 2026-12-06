@@ -152,6 +152,20 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/v1/products?limit=10&offset=0&
   -Method GET
 ```
 
+## 📘 Documentación interactiva (Swagger)
+
+La API incluye **Swagger UI** para explorar y probar todos los endpoints:
+
+- UI: http://localhost:8080/swagger
+- Spec OpenAPI: http://localhost:8080/openapi.yaml
+
+Flujo recomendado:
+1. `POST /api/v1/auth/login` para obtener el `access_token`.
+2. Botón **Authorize** → pega el token.
+3. **Try it out** en cualquier endpoint.
+
+La spec cubre 24 operaciones con esquemas, ejemplos y seguridad Bearer JWT.
+
 ## 🛡️ Seguridad y protección contra ataques
 
 | Medida | Qué protege |

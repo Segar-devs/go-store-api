@@ -60,6 +60,9 @@ func (r *Router) Setup() *gin.Engine {
 		c.JSON(200, gin.H{"status": "ok"})
 	})
 
+	// Documentación interactiva (Swagger UI + OpenAPI).
+	r.setupDocs(router)
+
 	// Grupo público.
 	v1 := router.Group("/api/v1")
 	{

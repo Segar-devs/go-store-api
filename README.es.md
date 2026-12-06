@@ -1,5 +1,7 @@
 # Go Store API — Backend de tienda (Go + PostgreSQL)
 
+[English](README.md) · **Español**
+
 API REST de una tienda de objetos hechos a mano. Es el **backend** de un sistema
 full-stack; el frontend vive en [go-store-web](https://github.com/Segar-devs/go-store-web).
 
@@ -364,7 +366,6 @@ Los tests usan **SQLite temporal**, sin tocar PostgreSQL.
 
 ---
 
-[English](README.md) | **Español**
 
 ## Licencia
 

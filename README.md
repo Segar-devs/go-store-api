@@ -1,5 +1,7 @@
 # Go Store API
 
+**[English](README.md)** · [Español](README.es.md)
+
 **REST API for an online store, built in Go.** Catalog, search, authentication,
 cart, checkout, orders and reviews — ready to plug into any frontend.
 
@@ -72,8 +74,6 @@ go test ./internal/services/ -v
 - `.env` ignored by Git.
 
 ---
-
-[English](README.md) | [Español](README.es.md)
 
 ## License
 

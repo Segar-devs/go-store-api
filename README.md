@@ -250,3 +250,7 @@ Los tests usan SQLite en memoria (archivo temporal), sin tocar la BD de producci
 - [ ] Rate limiting con Redis (escala en producción)
 - [ ] Subida de imágenes de productos
 - [ ] Frontend de la tienda
+
+## 🔗 Repositorios relacionados
+
+- **Frontend:** https://github.com/Sebas580/go-store-web

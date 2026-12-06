@@ -1,7 +1,7 @@
 ﻿# Go Store API — Backend de tienda (Go + PostgreSQL)
 
 API REST de una tienda de objetos hechos a mano. Es el **backend** de un sistema
-full-stack; el frontend vive en [go-store-web](https://github.com/Sebas580/go-store-web).
+full-stack; el frontend vive en [go-store-web](https://github.com/Segar-devs/go-store-web).
 
 Construida con **Go**, **Gin**, **GORM** y **PostgreSQL**, con arquitectura en capas,
 autenticación JWT, checkout transaccional, seguridad y tests automatizados.
@@ -190,7 +190,7 @@ API en `http://localhost:8080`. Verifica con `GET /health`.
 
 ```powershell
 # En otra carpeta
-git clone https://github.com/Sebas580/go-store-web
+git clone https://github.com/Segar-devs/go-store-web
 cd go-store-web
 python serve.py
 ```
@@ -360,4 +360,4 @@ Los tests usan **SQLite temporal**, sin tocar PostgreSQL.
 
 ## 🔗 Repositorios relacionados
 
-- **Frontend:** <https://github.com/Sebas580/go-store-web>
+- **Frontend:** <https://github.com/Segar-devs/go-store-web>
